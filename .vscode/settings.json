@@ -1,0 +1,25 @@
+{
+  "C_Cpp.intelliSenseEngine": "default",
+  "idf.espIdfPathWin": "D:\\esp\\v5.5\\esp-idf",
+  "idf.toolsPathWin": "D:\\esp\\ben\\.espressif",
+  "idf.pythonInstallPath": "D:\\esp\\ben\\.espressif\\tools\\idf-python\\3.11.2\\python.exe",
+  "idf.monitorPort": "COM3",
+  "idf.openOcdConfigs": [
+    "board/esp32s3-builtin.cfg"
+  ],
+  "idf.customExtraVars": {
+    "IDF_TARGET": "esp32s3"
+  },
+  "clangd.path": "D:\\esp\\ben\\.espressif\\tools\\esp-clang\\esp-19.1.2_20250312\\esp-clang\\bin\\clangd.exe",
+  "clangd.arguments": [
+    "--background-index",
+    "--query-driver=D:\\esp\\ben\\.espressif\\tools\\xtensa-esp-elf\\esp-14.2.0_20241119\\xtensa-esp-elf\\bin\\xtensa-esp32s3-elf-gcc.exe",
+    "--compile-commands-dir=d:\\MyCase\\lincha\\ad-machine\\basic_freertos_smp_usage\\build"
+  ],
+  "idf.flashType": "UART",
+  "idf.portWin": "COM3",
+  "files.associations": {
+    "sdmmc_cmd.h": "c",
+    "sdkconfig.h": "c"
+  }
+}

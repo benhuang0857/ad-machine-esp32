@@ -1,0 +1,2 @@
+source D:/MyCase/lincha/ad-machine/basic_freertos_smp_usage/build/bootloader/gdbinit/symbols
+source D:/MyCase/lincha/ad-machine/basic_freertos_smp_usage/build/bootloader/gdbinit/connect

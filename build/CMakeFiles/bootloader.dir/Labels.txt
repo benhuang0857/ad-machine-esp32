@@ -1,0 +1,13 @@
+# Target labels
+ bootloader
+# Source files and their labels
+D:/MyCase/lincha/ad-machine/basic_freertos_smp_usage/build/CMakeFiles/bootloader
+D:/MyCase/lincha/ad-machine/basic_freertos_smp_usage/build/CMakeFiles/bootloader.rule
+D:/MyCase/lincha/ad-machine/basic_freertos_smp_usage/build/CMakeFiles/bootloader-complete.rule
+D:/MyCase/lincha/ad-machine/basic_freertos_smp_usage/build/bootloader-prefix/src/bootloader-stamp/bootloader-build.rule
+D:/MyCase/lincha/ad-machine/basic_freertos_smp_usage/build/bootloader-prefix/src/bootloader-stamp/bootloader-configure.rule
+D:/MyCase/lincha/ad-machine/basic_freertos_smp_usage/build/bootloader-prefix/src/bootloader-stamp/bootloader-download.rule
+D:/MyCase/lincha/ad-machine/basic_freertos_smp_usage/build/bootloader-prefix/src/bootloader-stamp/bootloader-install.rule
+D:/MyCase/lincha/ad-machine/basic_freertos_smp_usage/build/bootloader-prefix/src/bootloader-stamp/bootloader-mkdir.rule
+D:/MyCase/lincha/ad-machine/basic_freertos_smp_usage/build/bootloader-prefix/src/bootloader-stamp/bootloader-patch.rule
+D:/MyCase/lincha/ad-machine/basic_freertos_smp_usage/build/bootloader-prefix/src/bootloader-stamp/bootloader-update.rule
