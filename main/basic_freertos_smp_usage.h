@@ -17,6 +17,7 @@
 int comp_wifi_connect_func(int argc, char **argv);
 int comp_wifi_scan_func(int argc, char **argv);
 int comp_wifi_status_func(int argc, char **argv);
+esp_err_t wifi_connect_auto(void);
 int comp_sdcard_init_func(int argc, char **argv);
 int comp_sdcard_deinit_func(int argc, char **argv);
 int comp_sdcard_write_func(int argc, char **argv);

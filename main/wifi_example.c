@@ -53,7 +53,12 @@ static void wifi_init_sta(const char* ssid, const char* password)
     static bool netif_initialized = false;
     if (!netif_initialized) {
         ESP_ERROR_CHECK(esp_netif_init());
-        ESP_ERROR_CHECK(esp_event_loop_create_default());
+        
+        esp_err_t ret = esp_event_loop_create_default();
+        if (ret != ESP_OK && ret != ESP_ERR_INVALID_STATE) {
+            ESP_ERROR_CHECK(ret);
+        }
+        
         esp_netif_create_default_wifi_sta();
         netif_initialized = true;
     }
@@ -148,7 +153,12 @@ int comp_wifi_scan_func(int argc, char **argv)
     static bool netif_initialized = false;
     if (!netif_initialized) {
         ESP_ERROR_CHECK(esp_netif_init());
-        ESP_ERROR_CHECK(esp_event_loop_create_default());
+        
+        esp_err_t ret = esp_event_loop_create_default();
+        if (ret != ESP_OK && ret != ESP_ERR_INVALID_STATE) {
+            ESP_ERROR_CHECK(ret);
+        }
+        
         esp_netif_create_default_wifi_sta();
         netif_initialized = true;
     }
@@ -206,4 +216,23 @@ int comp_wifi_status_func(int argc, char **argv)
     }
 
     return 0;
+}
+
+esp_err_t wifi_connect_auto(void)
+{
+    static bool nvs_initialized = false;
+    if (!nvs_initialized) {
+        esp_err_t ret = nvs_flash_init();
+        if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+            ESP_ERROR_CHECK(nvs_flash_erase());
+            ret = nvs_flash_init();
+        }
+        ESP_ERROR_CHECK(ret);
+        nvs_initialized = true;
+    }
+
+    ESP_LOGI(TAG, "Auto-connecting to WiFi SSID: Ben");
+    wifi_init_sta("Ben", "ben810406");
+    
+    return ESP_OK;
 }

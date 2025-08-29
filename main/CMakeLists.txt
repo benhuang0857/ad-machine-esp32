@@ -1,7 +1,8 @@
 set(srcs "basic_freertos_smp_usage.c"
          "wifi_example.c"
          "sdcard_example.c"
+        
         )
 idf_component_register(SRCS ${srcs}
                     INCLUDE_DIRS "."
-                    PRIV_REQUIRES console esp_timer driver esp_wifi nvs_flash fatfs sdmmc)
+                    PRIV_REQUIRES console esp_timer driver esp_wifi nvs_flash fatfs sdmmc esp_tinyusb)

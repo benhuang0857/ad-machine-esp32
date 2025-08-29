@@ -7,6 +7,11 @@
 #include "driver/sdspi_host.h"
 #include "esp_log.h"
 #include "esp_console.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "esp_heap_caps.h"
+#include "tinyusb.h"
+#include "tusb_msc_storage.h"
 
 static const char *TAG = "sdcard_example";
 
@@ -18,6 +23,28 @@ static const char *TAG = "sdcard_example";
 
 static sdmmc_card_t *card = NULL;
 static bool sdcard_mounted = false;
+static bool usb_msc_initialized = false;
+
+// MSC event callbacks
+static void msc_mount_changed_cb(tinyusb_msc_event_t *event)
+{
+    if (event == NULL) {
+        ESP_LOGW(TAG, "MSC event is NULL");
+        return;
+    }
+    
+    ESP_LOGI(TAG, "MSC mount changed: %s", event->mount_changed_data.is_mounted ? "mounted" : "unmounted");
+}
+
+static void msc_premount_changed_cb(tinyusb_msc_event_t *event)
+{
+    if (event == NULL) {
+        ESP_LOGW(TAG, "MSC premount event is NULL");
+        return;
+    }
+    
+    ESP_LOGI(TAG, "MSC premount changed: %s", event->mount_changed_data.is_mounted ? "will mount" : "will unmount");
+}
 
 static esp_err_t init_sdcard(void)
 {
@@ -43,7 +70,7 @@ static esp_err_t init_sdcard(void)
     // For setting a specific frequency, use host.max_freq_khz (range 400kHz - 20MHz for SDSPI)
     // Example: for fixed frequency of 10MHz, use host.max_freq_khz = 10000;
     sdmmc_host_t host = SDSPI_HOST_DEFAULT();
-    host.max_freq_khz = 1000;
+    // host.max_freq_khz = 1000;
     spi_bus_config_t bus_cfg = {
         .mosi_io_num = PIN_NUM_MOSI,
         .miso_io_num = PIN_NUM_MISO,
@@ -348,4 +375,117 @@ int comp_sdcard_test_func(int argc, char **argv)
 int comp_sdcard_format_func(int argc, char **argv)
 {
     return sdcard_format_cmd(argc, argv);
+}
+
+static esp_err_t init_sdcard_for_usb(void)
+{
+    esp_err_t ret;
+
+    ESP_LOGI(TAG, "Initializing SD card for USB MSC");
+
+    sdmmc_host_t host = SDSPI_HOST_DEFAULT();
+    spi_bus_config_t bus_cfg = {
+        .mosi_io_num = PIN_NUM_MOSI,
+        .miso_io_num = PIN_NUM_MISO,
+        .sclk_io_num = PIN_NUM_CLK,
+        .quadwp_io_num = -1,
+        .quadhd_io_num = -1,
+        .max_transfer_sz = 4000,
+    };
+
+    ret = spi_bus_initialize(host.slot, &bus_cfg, SDSPI_DEFAULT_DMA);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to initialize bus.");
+        return ret;
+    }
+
+    sdspi_device_config_t slot_config = SDSPI_DEVICE_CONFIG_DEFAULT();
+    slot_config.gpio_cs = PIN_NUM_CS;
+    slot_config.host_id = host.slot;
+
+    esp_vfs_fat_sdmmc_mount_config_t mount_config = {
+        .format_if_mount_failed = false,
+        .max_files = 5,
+        .allocation_unit_size = 32 * 1024
+    };
+
+    // Initialize SD card - use temporary mount path
+    const char *temp_mount_path = "/sdcard_temp";
+    ret = esp_vfs_fat_sdspi_mount(temp_mount_path, &host, &slot_config, &mount_config, &card);
+    if (ret != ESP_OK) {
+        if (ret == ESP_FAIL) {
+            ESP_LOGE(TAG, "Failed to mount filesystem. If you want the card to be formatted, set format_if_mount_failed = true.");
+        } else {
+            ESP_LOGE(TAG, "Failed to initialize the card (%s). Make sure SD card lines have pull-up resistors in place.", esp_err_to_name(ret));
+        }
+        return ret;
+    }
+
+    // Unmount from VFS so it can be used by USB MSC
+    esp_vfs_fat_sdcard_unmount(temp_mount_path, card);
+    
+    ESP_LOGI(TAG, "SD card initialized successfully");
+    ESP_LOGI(TAG, "Card size: %llu MB", ((uint64_t) card->csd.capacity) * card->csd.sector_size / (1024 * 1024));
+    
+    return ESP_OK;
+}
+
+static esp_err_t init_usb_msc_device(void)
+{
+    if (usb_msc_initialized) {
+        ESP_LOGI(TAG, "USB MSC already initialized");
+        return ESP_OK;
+    }
+
+    // Initialize SD card for USB MSC
+    esp_err_t ret = init_sdcard_for_usb();
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to initialize SD card for USB MSC");
+        return ret;
+    }
+    
+    // Initialize TinyUSB
+    ESP_LOGI(TAG, "USB initialization");
+    const tinyusb_config_t tusb_cfg = {
+        .device_descriptor = NULL,
+        .string_descriptor = NULL,
+        .string_descriptor_count = 0,
+        .external_phy = false,
+        .configuration_descriptor = NULL,
+    };
+    
+    ESP_ERROR_CHECK(tinyusb_driver_install(&tusb_cfg));
+    
+    // Configure MSC with SD card
+    const esp_vfs_fat_mount_config_t mount_config = {
+        .format_if_mount_failed = false,
+        .max_files = 5,
+        .allocation_unit_size = 32 * 1024
+    };
+    
+    const tinyusb_msc_sdmmc_config_t msc_cfg = {
+        .card = card,
+        .callback_mount_changed = msc_mount_changed_cb,
+        .callback_premount_changed = msc_premount_changed_cb,
+        .mount_config = mount_config,
+    };
+    
+    ESP_ERROR_CHECK(tinyusb_msc_storage_init_sdmmc(&msc_cfg));
+    
+    usb_msc_initialized = true;
+    ESP_LOGI(TAG, "USB MSC initialized successfully with SD card storage");
+    ESP_LOGI(TAG, "Device should now appear as a USB drive on your computer");
+    ESP_LOGI(TAG, "You can now transfer files to/from the SD card via USB");
+    
+    return ESP_OK;
+}
+
+esp_err_t init_sdcard_auto(void)
+{
+    return init_sdcard();
+}
+
+esp_err_t init_usb_msc_auto(void)
+{
+    return init_usb_msc_device();
 }

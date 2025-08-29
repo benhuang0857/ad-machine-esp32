@@ -20,6 +20,8 @@
   "idf.portWin": "COM3",
   "files.associations": {
     "sdmmc_cmd.h": "c",
-    "sdkconfig.h": "c"
+    "sdkconfig.h": "c",
+    "freertos.h": "c",
+    "tinyusb.h": "c"
   }
 }
