@@ -12,8 +12,10 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "nvs_flash.h"
+#include "nvs.h"
 #include "string.h"
 #include "basic_freertos_smp_usage.h"
+#include "wifi_config_server.h"
 
 static const char *TAG = "wifi example";
 
@@ -203,16 +205,34 @@ int comp_wifi_status_func(int argc, char **argv)
     esp_err_t ret = esp_wifi_get_config(WIFI_IF_STA, &wifi_config);
     if (ret == ESP_OK) {
         ESP_LOGI(TAG, "Current WiFi Config - SSID: %s", wifi_config.sta.ssid);
-        
+
         ret = esp_wifi_sta_get_ap_info(&ap_info);
         if (ret == ESP_OK) {
-            ESP_LOGI(TAG, "Connected to: %s, RSSI: %d, Channel: %d", 
+            ESP_LOGI(TAG, "Connected to: %s, RSSI: %d, Channel: %d",
                      ap_info.ssid, ap_info.rssi, ap_info.primary);
         } else {
             ESP_LOGI(TAG, "Not connected to any access point");
         }
     } else {
         ESP_LOGI(TAG, "WiFi not configured");
+    }
+
+    return 0;
+}
+
+int comp_wifi_reset_func(int argc, char **argv)
+{
+    ESP_LOGI(TAG, "Resetting WiFi configuration...");
+
+    nvs_handle_t nvs_handle;
+    esp_err_t ret = nvs_open("wifi_config", NVS_READWRITE, &nvs_handle);
+    if (ret == ESP_OK) {
+        nvs_erase_all(nvs_handle);
+        nvs_commit(nvs_handle);
+        nvs_close(nvs_handle);
+        ESP_LOGI(TAG, "WiFi configuration cleared. Please restart the device.");
+    } else {
+        ESP_LOGE(TAG, "Failed to clear WiFi configuration");
     }
 
     return 0;
@@ -231,8 +251,33 @@ esp_err_t wifi_connect_auto(void)
         nvs_initialized = true;
     }
 
-    ESP_LOGI(TAG, "Auto-connecting to WiFi SSID: Ben");
-    wifi_init_sta("Ben", "ben810406");
-    
-    return ESP_OK;
+    // Try to load WiFi credentials from NVS
+    char ssid[32] = {0};
+    char password[64] = {0};
+
+    if (wifi_config_load_from_nvs(ssid, password)) {
+        ESP_LOGI(TAG, "Found saved WiFi credentials, connecting to: %s", ssid);
+        wifi_init_sta(ssid, password);
+        return ESP_OK;
+    } else {
+        ESP_LOGI(TAG, "No saved WiFi credentials found");
+        ESP_LOGI(TAG, "Starting WiFi configuration mode...");
+        ESP_LOGI(TAG, "Connect to AP: ESP32-Config (password: 12345678)");
+        ESP_LOGI(TAG, "Then open http://192.168.4.1 in your browser");
+
+        // Initialize network interface
+        ESP_ERROR_CHECK(esp_netif_init());
+        esp_err_t ret = esp_event_loop_create_default();
+        if (ret != ESP_OK && ret != ESP_ERR_INVALID_STATE) {
+            ESP_ERROR_CHECK(ret);
+        }
+
+        // Start AP mode for configuration
+        ESP_ERROR_CHECK(wifi_init_softap());
+
+        // Start web server
+        ESP_ERROR_CHECK(start_webserver());
+
+        return ESP_OK;
+    }
 }

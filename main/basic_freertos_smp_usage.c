@@ -107,6 +107,14 @@ static void register_wifi_commands(void)
         .func = &comp_wifi_status_func,
     };
     ESP_ERROR_CHECK(esp_console_cmd_register(&wifi_status_cmd));
+
+    const esp_console_cmd_t wifi_reset_cmd = {
+        .command = "wifi_reset",
+        .help = "Clear saved WiFi credentials (restart required)",
+        .hint = NULL,
+        .func = &comp_wifi_reset_func,
+    };
+    ESP_ERROR_CHECK(esp_console_cmd_register(&wifi_reset_cmd));
 }
 
 static void register_sdcard_commands(void)
