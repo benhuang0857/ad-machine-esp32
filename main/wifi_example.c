@@ -45,28 +45,24 @@ static void event_handler(void* arg, esp_event_base_t event_base,
         ESP_LOGI(TAG, "got ip:" IPSTR, IP2STR(&event->ip_info.ip));
         s_retry_num = 0;
         xEventGroupSetBits(s_wifi_event_group, WIFI_CONNECTED_BIT);
+
+        // Update web server status
+        wifi_config_t wifi_config;
+        if (esp_wifi_get_config(WIFI_IF_STA, &wifi_config) == ESP_OK) {
+            char ip_str[16];
+            snprintf(ip_str, sizeof(ip_str), IPSTR, IP2STR(&event->ip_info.ip));
+            wifi_config_update_status(true, (char*)wifi_config.sta.ssid, ip_str);
+        }
     }
 }
 
-static void wifi_init_sta(const char* ssid, const char* password)
+// Initialize event handlers for STA mode (call once)
+static void wifi_init_sta_handlers(void)
 {
+    static bool initialized = false;
+    if (initialized) return;
+
     s_wifi_event_group = xEventGroupCreate();
-
-    static bool netif_initialized = false;
-    if (!netif_initialized) {
-        ESP_ERROR_CHECK(esp_netif_init());
-        
-        esp_err_t ret = esp_event_loop_create_default();
-        if (ret != ESP_OK && ret != ESP_ERR_INVALID_STATE) {
-            ESP_ERROR_CHECK(ret);
-        }
-        
-        esp_netif_create_default_wifi_sta();
-        netif_initialized = true;
-    }
-
-    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
-    ESP_ERROR_CHECK(esp_wifi_init(&cfg));
 
     esp_event_handler_instance_t instance_any_id;
     esp_event_handler_instance_t instance_got_ip;
@@ -80,7 +76,11 @@ static void wifi_init_sta(const char* ssid, const char* password)
                                                         &event_handler,
                                                         NULL,
                                                         &instance_got_ip));
+    initialized = true;
+}
 
+static void wifi_init_sta(const char* ssid, const char* password)
+{
     wifi_config_t wifi_config = {
         .sta = {
             .threshold.authmode = WIFI_AUTH_WPA2_PSK,
@@ -90,29 +90,17 @@ static void wifi_init_sta(const char* ssid, const char* password)
             },
         },
     };
-    
+
     strncpy((char*)wifi_config.sta.ssid, ssid, sizeof(wifi_config.sta.ssid) - 1);
     strncpy((char*)wifi_config.sta.password, password, sizeof(wifi_config.sta.password) - 1);
 
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA) );
+    // Configure STA settings (mode already set by wifi_init_softap)
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config) );
-    ESP_ERROR_CHECK(esp_wifi_start() );
 
-    ESP_LOGI(TAG, "wifi_init_sta finished.");
+    ESP_LOGI(TAG, "wifi_init_sta finished. Connecting in background...");
 
-    EventBits_t bits = xEventGroupWaitBits(s_wifi_event_group,
-            WIFI_CONNECTED_BIT | WIFI_FAIL_BIT,
-            pdFALSE,
-            pdFALSE,
-            portMAX_DELAY);
-
-    if (bits & WIFI_CONNECTED_BIT) {
-        ESP_LOGI(TAG, "connected to ap SSID:%s password:%s", ssid, password);
-    } else if (bits & WIFI_FAIL_BIT) {
-        ESP_LOGI(TAG, "Failed to connect to SSID:%s, password:%s", ssid, password);
-    } else {
-        ESP_LOGE(TAG, "UNEXPECTED EVENT");
-    }
+    // Don't wait here - let it connect in background
+    // Connection status will be updated via event handler
 }
 
 int comp_wifi_connect_func(int argc, char **argv)
@@ -238,6 +226,40 @@ int comp_wifi_reset_func(int argc, char **argv)
     return 0;
 }
 
+// Task to monitor and connect to WiFi when configured
+static void wifi_connect_task(void *pvParameters)
+{
+    char ssid[32] = {0};
+    char password[64] = {0};
+
+    while (1) {
+        vTaskDelay(pdMS_TO_TICKS(3000)); // Check every 3 seconds
+
+        if (wifi_config_load_from_nvs(ssid, password)) {
+            // Check if we're not already connected
+            wifi_ap_record_t ap_info;
+            if (esp_wifi_sta_get_ap_info(&ap_info) != ESP_OK) {
+                ESP_LOGI(TAG, "Credentials found in NVS, attempting to connect to: %s", ssid);
+
+                // Configure STA mode
+                wifi_config_t wifi_config = {0};
+                strncpy((char*)wifi_config.sta.ssid, ssid, sizeof(wifi_config.sta.ssid) - 1);
+                strncpy((char*)wifi_config.sta.password, password, sizeof(wifi_config.sta.password) - 1);
+                wifi_config.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
+                wifi_config.sta.pmf_cfg.capable = true;
+                wifi_config.sta.pmf_cfg.required = false;
+
+                ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config));
+                ESP_ERROR_CHECK(esp_wifi_connect());
+
+                break; // Exit task after connection attempt
+            }
+        }
+    }
+
+    vTaskDelete(NULL);
+}
+
 esp_err_t wifi_connect_auto(void)
 {
     static bool nvs_initialized = false;
@@ -255,9 +277,28 @@ esp_err_t wifi_connect_auto(void)
     char ssid[32] = {0};
     char password[64] = {0};
 
+    // Initialize network interface first
+    ESP_ERROR_CHECK(esp_netif_init());
+    esp_err_t ret = esp_event_loop_create_default();
+    if (ret != ESP_OK && ret != ESP_ERR_INVALID_STATE) {
+        ESP_ERROR_CHECK(ret);
+    }
+
     if (wifi_config_load_from_nvs(ssid, password)) {
         ESP_LOGI(TAG, "Found saved WiFi credentials, connecting to: %s", ssid);
+
+        // Start APSTA mode
+        ESP_ERROR_CHECK(wifi_init_softap());
+
+        // Initialize STA event handlers
+        wifi_init_sta_handlers();
+
+        // Start web server
+        ESP_ERROR_CHECK(start_webserver());
+
+        // Then connect to WiFi
         wifi_init_sta(ssid, password);
+
         return ESP_OK;
     } else {
         ESP_LOGI(TAG, "No saved WiFi credentials found");
@@ -265,18 +306,17 @@ esp_err_t wifi_connect_auto(void)
         ESP_LOGI(TAG, "Connect to AP: ESP32-Config (password: 12345678)");
         ESP_LOGI(TAG, "Then open http://192.168.4.1 in your browser");
 
-        // Initialize network interface
-        ESP_ERROR_CHECK(esp_netif_init());
-        esp_err_t ret = esp_event_loop_create_default();
-        if (ret != ESP_OK && ret != ESP_ERR_INVALID_STATE) {
-            ESP_ERROR_CHECK(ret);
-        }
-
-        // Start AP mode for configuration
+        // Start APSTA mode for configuration
         ESP_ERROR_CHECK(wifi_init_softap());
+
+        // Initialize STA event handlers
+        wifi_init_sta_handlers();
 
         // Start web server
         ESP_ERROR_CHECK(start_webserver());
+
+        // Start background task to monitor for WiFi configuration
+        xTaskCreate(wifi_connect_task, "wifi_connect", 4096, NULL, 5, NULL);
 
         return ESP_OK;
     }

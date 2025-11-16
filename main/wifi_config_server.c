@@ -26,6 +26,9 @@ static const char *TAG = "wifi_config_server";
 
 static httpd_handle_t server = NULL;
 static bool wifi_configured = false;
+static bool wifi_sta_connected = false;
+static char connected_ssid[32] = {0};
+static char sta_ip_address[16] = {0};
 
 // HTML page for WiFi configuration
 static const char* html_page =
@@ -74,6 +77,7 @@ static const char* html_page =
 "</form>"
 "</div>"
 "<script>"
+"let checkInterval = null;"
 "function scanNetworks() {"
 "  fetch('/scan').then(r => r.json()).then(data => {"
 "    const div = document.getElementById('networks');"
@@ -93,6 +97,23 @@ static const char* html_page =
 "    }"
 "  }).catch(e => alert('Scan failed'));"
 "}"
+"function checkStatus() {"
+"  fetch('/status').then(r => r.json()).then(data => {"
+"    if(data.connected) {"
+"      clearInterval(checkInterval);"
+"      document.body.innerHTML = '<div class=\"container\">' +"
+"        '<h1 style=\"color:#4CAF50\">✅ 連線成功!</h1>' +"
+"        '<div style=\"background:#e8f5e9;padding:20px;border-radius:5px;margin:20px 0\">' +"
+"        '<p><strong>已連接到:</strong> ' + data.ssid + '</p>' +"
+"        '<p><strong>IP 位址:</strong> ' + data.ip + '</p>' +"
+"        '<p style=\"margin-top:15px;\">您現在可以透過以下網址訪問此介面:<br>' +"
+"        '<a href=\"http://' + data.ip + '\" style=\"color:#1976d2;font-size:18px;font-weight:bold\">http://' + data.ip + '</a></p>' +"
+"        '</div>' +"
+"        '<button onclick=\"location.reload()\">🔄 重新配置 WiFi</button>' +"
+"        '</div>';"
+"    }"
+"  }).catch(e => console.log('Checking status...'));"
+"}"
 "function submitForm() {"
 "  const ssid = document.getElementById('ssid').value;"
 "  const password = document.getElementById('password').value;"
@@ -101,8 +122,8 @@ static const char* html_page =
 "    headers: {'Content-Type': 'application/x-www-form-urlencoded'},"
 "    body: 'ssid=' + encodeURIComponent(ssid) + '&password=' + encodeURIComponent(password)"
 "  }).then(r => r.text()).then(msg => {"
-"    alert('Configuration saved! ESP32 will now connect to ' + ssid);"
-"    document.body.innerHTML = '<div class=\"container\"><h1>✅ Success!</h1><p style=\"text-align:center;\">ESP32 is connecting to your WiFi network. You can close this page.</p></div>';"
+"    document.body.innerHTML = '<div class=\"container\"><h1>⏳ 正在連接...</h1><p style=\"text-align:center;\">ESP32 正在連接到 <strong>' + ssid + '</strong><br>請稍候,連線成功後會自動顯示結果...</p></div>';"
+"    checkInterval = setInterval(checkStatus, 2000);"
 "  }).catch(e => alert('Failed to save configuration'));"
 "  return false;"
 "}"
@@ -234,7 +255,35 @@ static esp_err_t connect_handler(httpd_req_t *req)
 
     httpd_resp_send(req, "OK", 2);
 
-    // Schedule WiFi reconnection after a short delay
+    // Trigger WiFi connection immediately
+    wifi_config_t wifi_config = {0};
+    strncpy((char*)wifi_config.sta.ssid, ssid, sizeof(wifi_config.sta.ssid) - 1);
+    strncpy((char*)wifi_config.sta.password, password, sizeof(wifi_config.sta.password) - 1);
+    wifi_config.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
+    wifi_config.sta.pmf_cfg.capable = true;
+    wifi_config.sta.pmf_cfg.required = false;
+
+    ESP_LOGI(TAG, "Configuring WiFi STA and connecting...");
+    esp_wifi_set_config(WIFI_IF_STA, &wifi_config);
+    esp_wifi_connect();
+
+    return ESP_OK;
+}
+
+// Handler for WiFi status check
+static esp_err_t status_handler(httpd_req_t *req)
+{
+    char response[256];
+
+    snprintf(response, sizeof(response),
+             "{\"connected\":%s,\"ssid\":\"%s\",\"ip\":\"%s\"}",
+             wifi_sta_connected ? "true" : "false",
+             connected_ssid,
+             sta_ip_address);
+
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_send(req, response, strlen(response));
+
     return ESP_OK;
 }
 
@@ -260,6 +309,13 @@ static const httpd_uri_t connect_uri = {
     .user_ctx = NULL
 };
 
+static const httpd_uri_t status_uri = {
+    .uri = "/status",
+    .method = HTTP_GET,
+    .handler = status_handler,
+    .user_ctx = NULL
+};
+
 // Start web server
 esp_err_t start_webserver(void)
 {
@@ -272,6 +328,7 @@ esp_err_t start_webserver(void)
         httpd_register_uri_handler(server, &root_uri);
         httpd_register_uri_handler(server, &scan_uri);
         httpd_register_uri_handler(server, &connect_uri);
+        httpd_register_uri_handler(server, &status_uri);
         ESP_LOGI(TAG, "Web server started successfully");
         return ESP_OK;
     }
@@ -305,19 +362,26 @@ static void wifi_event_handler_ap(void* arg, esp_event_base_t event_base,
     }
 }
 
-// Initialize WiFi in AP mode
+// Initialize WiFi in APSTA mode
 esp_err_t wifi_init_softap(void)
 {
+    static bool wifi_initialized = false;
+
+    // Create both AP and STA network interfaces
     esp_netif_create_default_wifi_ap();
+    esp_netif_create_default_wifi_sta();
 
-    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
-    ESP_ERROR_CHECK(esp_wifi_init(&cfg));
+    if (!wifi_initialized) {
+        wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
+        ESP_ERROR_CHECK(esp_wifi_init(&cfg));
 
-    ESP_ERROR_CHECK(esp_event_handler_instance_register(WIFI_EVENT,
-                                                        ESP_EVENT_ANY_ID,
-                                                        &wifi_event_handler_ap,
-                                                        NULL,
-                                                        NULL));
+        ESP_ERROR_CHECK(esp_event_handler_instance_register(WIFI_EVENT,
+                                                            ESP_EVENT_ANY_ID,
+                                                            &wifi_event_handler_ap,
+                                                            NULL,
+                                                            NULL));
+        wifi_initialized = true;
+    }
 
     wifi_config_t wifi_config = {
         .ap = {
@@ -334,7 +398,7 @@ esp_err_t wifi_init_softap(void)
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &wifi_config));
     ESP_ERROR_CHECK(esp_wifi_start());
 
-    ESP_LOGI(TAG, "WiFi AP started. SSID:%s password:%s", AP_SSID, AP_PASSWORD);
+    ESP_LOGI(TAG, "WiFi APSTA started. SSID:%s password:%s", AP_SSID, AP_PASSWORD);
     ESP_LOGI(TAG, "Connect to this AP and navigate to http://192.168.4.1");
 
     return ESP_OK;
@@ -368,4 +432,20 @@ bool wifi_config_load_from_nvs(char *ssid, char *password)
 bool is_wifi_configured(void)
 {
     return wifi_configured;
+}
+
+// Update WiFi connection status
+void wifi_config_update_status(bool connected, const char *ssid, const char *ip)
+{
+    wifi_sta_connected = connected;
+    if (ssid) {
+        strncpy(connected_ssid, ssid, sizeof(connected_ssid) - 1);
+        connected_ssid[sizeof(connected_ssid) - 1] = '\0';
+    }
+    if (ip) {
+        strncpy(sta_ip_address, ip, sizeof(sta_ip_address) - 1);
+        sta_ip_address[sizeof(sta_ip_address) - 1] = '\0';
+    }
+    ESP_LOGI(TAG, "WiFi status updated: connected=%d, ssid=%s, ip=%s",
+             connected, connected_ssid, sta_ip_address);
 }

@@ -46,6 +46,15 @@ bool wifi_config_load_from_nvs(char *ssid, char *password);
  */
 bool is_wifi_configured(void);
 
+/**
+ * @brief Update WiFi connection status for web interface
+ *
+ * @param connected Whether WiFi is connected
+ * @param ssid Connected SSID
+ * @param ip IP address
+ */
+void wifi_config_update_status(bool connected, const char *ssid, const char *ip);
+
 #ifdef __cplusplus
 }
 #endif
