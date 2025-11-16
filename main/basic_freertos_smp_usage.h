@@ -25,3 +25,5 @@ int comp_sdcard_write_func(int argc, char **argv);
 int comp_sdcard_read_func(int argc, char **argv);
 int comp_sdcard_test_func(int argc, char **argv);
 int comp_sdcard_format_func(int argc, char **argv);
+
+int comp_ifconfig_func(int argc, char **argv);

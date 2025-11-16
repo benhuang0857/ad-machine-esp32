@@ -168,6 +168,17 @@ static void register_sdcard_commands(void)
     ESP_ERROR_CHECK(esp_console_cmd_register(&sdcard_format_cmd));
 }
 
+static void register_network_commands(void)
+{
+    const esp_console_cmd_t ifconfig_cmd = {
+        .command = "ifconfig",
+        .help = "Show network interface configuration",
+        .hint = NULL,
+        .func = &comp_ifconfig_func,
+    };
+    ESP_ERROR_CHECK(esp_console_cmd_register(&ifconfig_cmd));
+}
+
 static void register_usb_commands(void)
 {
 }
@@ -215,6 +226,7 @@ static void config_console(void)
     // register entry functions for each component
     register_wifi_commands();
     register_sdcard_commands();
+    register_network_commands();
     register_usb_commands();
 
     ESP_ERROR_CHECK(esp_console_start_repl(repl));
