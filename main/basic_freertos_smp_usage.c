@@ -183,6 +183,17 @@ static void register_usb_commands(void)
 {
 }
 
+static void register_download_commands(void)
+{
+    const esp_console_cmd_t download_image_cmd = {
+        .command = "download_image",
+        .help = "Download advertisement images from API to SD card",
+        .hint = NULL,
+        .func = &comp_download_image_func,
+    };
+    ESP_ERROR_CHECK(esp_console_cmd_register(&download_image_cmd));
+}
+
 static void _mount(void)
 {
     ESP_LOGI(TAG, "Mount storage...");
@@ -228,6 +239,7 @@ static void config_console(void)
     register_sdcard_commands();
     register_network_commands();
     register_usb_commands();
+    register_download_commands();
 
     ESP_ERROR_CHECK(esp_console_start_repl(repl));
     printf("\n"

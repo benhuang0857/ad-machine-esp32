@@ -28,3 +28,4 @@ int comp_sdcard_format_func(int argc, char **argv);
 void sdcard_set_spi_bus_initialized(bool initialized);
 
 int comp_ifconfig_func(int argc, char **argv);
+int comp_download_image_func(int argc, char **argv);
