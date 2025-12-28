@@ -266,6 +266,9 @@ static esp_err_t storage_init_sdmmc(sdmmc_card_t **card)
         return ret;
     }
 
+    // Mark SPI bus as initialized so sdcard_init command won't try to initialize it again
+    sdcard_set_spi_bus_initialized(true);
+
     // SPI device configuration for SD card
     sdspi_device_config_t slot_config = SDSPI_DEVICE_CONFIG_DEFAULT();
     slot_config.gpio_cs = PIN_NUM_CS;

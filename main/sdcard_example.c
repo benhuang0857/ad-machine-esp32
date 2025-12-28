@@ -24,6 +24,7 @@ static const char *TAG = "sdcard_example";
 static sdmmc_card_t *card = NULL;
 static bool sdcard_mounted = false;
 static bool usb_msc_initialized = false;
+static bool spi_bus_initialized = false;  // Track if SPI bus is already initialized
 
 // MSC event callbacks
 static void msc_mount_changed_cb(tinyusb_msc_event_t *event)
@@ -80,10 +81,17 @@ static esp_err_t init_sdcard(void)
         .max_transfer_sz = 4000,
     };
 
-    ret = spi_bus_initialize(host.slot, &bus_cfg, SDSPI_DEFAULT_DMA);
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to initialize bus.");
-        return ret;
+    // Only initialize SPI bus if it hasn't been initialized yet
+    if (!spi_bus_initialized) {
+        ret = spi_bus_initialize(host.slot, &bus_cfg, SDSPI_DEFAULT_DMA);
+        if (ret != ESP_OK) {
+            ESP_LOGE(TAG, "Failed to initialize bus.");
+            return ret;
+        }
+        spi_bus_initialized = true;
+        ESP_LOGI(TAG, "SPI bus initialized");
+    } else {
+        ESP_LOGI(TAG, "SPI bus already initialized, skipping initialization");
     }
 
     // This initializes the slot without card detect (CD) and write protect (WP) signals.
@@ -129,7 +137,8 @@ static esp_err_t deinit_sdcard(void)
     sdmmc_host_t host = SDSPI_HOST_DEFAULT();
     spi_bus_free(host.slot);
     sdcard_mounted = false;
-    
+    spi_bus_initialized = false;  // Reset flag so SPI can be initialized again
+
     return ESP_OK;
 }
 
@@ -393,10 +402,17 @@ static esp_err_t init_sdcard_for_usb(void)
         .max_transfer_sz = 4000,
     };
 
-    ret = spi_bus_initialize(host.slot, &bus_cfg, SDSPI_DEFAULT_DMA);
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to initialize bus.");
-        return ret;
+    // Only initialize SPI bus if it hasn't been initialized yet
+    if (!spi_bus_initialized) {
+        ret = spi_bus_initialize(host.slot, &bus_cfg, SDSPI_DEFAULT_DMA);
+        if (ret != ESP_OK) {
+            ESP_LOGE(TAG, "Failed to initialize bus.");
+            return ret;
+        }
+        spi_bus_initialized = true;
+        ESP_LOGI(TAG, "SPI bus initialized");
+    } else {
+        ESP_LOGI(TAG, "SPI bus already initialized, skipping initialization");
     }
 
     sdspi_device_config_t slot_config = SDSPI_DEVICE_CONFIG_DEFAULT();
@@ -488,4 +504,9 @@ esp_err_t init_sdcard_auto(void)
 esp_err_t init_usb_msc_auto(void)
 {
     return init_usb_msc_device();
+}
+
+void sdcard_set_spi_bus_initialized(bool initialized)
+{
+    spi_bus_initialized = initialized;
 }
